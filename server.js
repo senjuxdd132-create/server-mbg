@@ -29,8 +29,8 @@ wss.on('connection', (ws) => {
     try { msg = JSON.parse(raw); } catch (e) { return; }
 
     if (!code) {
-      if (!msg.wsJoin || !/^[0-9]{4}$/.test(msg.wsJoin)) { ws.close(); return; }
-      code = msg.wsJoin; role = msg.role === 'host' ? 'host' : 'guest'; id = String(msg.id || '');
+      if (!msg.wsJoin || !/^([0-9]{4}|PUB[0-9]+)$/.test(msg.wsJoin)) { ws.close(); return; }
+      code = msg.wsJoin; role = msg.role === 'host' ? 'host' : (msg.role === 'public' ? 'public' : 'guest'); id = String(msg.id || '');
       const r = roomOf(code);
       if (role === 'host') {
         if (r.host && r.host !== ws && r.host.readyState === 1) {
@@ -38,6 +38,8 @@ wss.on('connection', (ws) => {
           ws.close(); code = null; return;
         }
         r.host = ws;
+      } else if (role === 'public') {
+        r.guests.set(id, ws);
       } else {
         if (!r.host || r.host.readyState !== 1) {
           ws.send(JSON.stringify({ wsError: 'notfound' }));
@@ -59,6 +61,13 @@ wss.on('connection', (ws) => {
       } else {
         r.guests.forEach((g) => { if (g.readyState === 1) g.send(data); });
       }
+    } else if (role === 'public') {
+      if (msg.wsTo) {
+        const g = r.guests.get(String(msg.wsTo));
+        if (g && g.readyState === 1) g.send(JSON.stringify(msg.msg));
+      } else {
+        r.guests.forEach((g, gid) => { if (gid !== id && g.readyState === 1) g.send(data); });
+      }
     } else {
       if (r.host && r.host.readyState === 1) r.host.send(data);
     }
@@ -72,7 +81,7 @@ wss.on('connection', (ws) => {
       r.host = null;
       r.guests.forEach((g) => { try { g.send(JSON.stringify({ wsHostGone: true })); } catch (e) {} });
     }
-    if (role === 'guest' && r.guests.get(id) === ws) r.guests.delete(id);
+    if ((role === 'guest' || role === 'public') && r.guests.get(id) === ws) r.guests.delete(id);
     cleanup(code);
   });
 });

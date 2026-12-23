@@ -51,6 +51,7 @@ wss.on('connection', (ws) => {
       return;
     }
 
+    if (msg.wsPing) { ws.send(JSON.stringify({ wsPong: msg.wsPing })); return; }
     const r = rooms.get(code);
     if (!r) return;
     const data = JSON.stringify(msg);
